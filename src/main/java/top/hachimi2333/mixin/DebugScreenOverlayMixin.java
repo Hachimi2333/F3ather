@@ -1,5 +1,6 @@
 package top.hachimi2333.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.fml.ModList;
+import org.joml.Matrix4fc;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -50,7 +52,7 @@ abstract class DebugScreenOverlayMixin {
     @Unique private boolean f3ather$refresh;
     @Unique private boolean f3ather$preview;
     @Unique private boolean f3ather$originalRows;
-    @Unique private boolean f3ather$editedFont;
+    @Unique private boolean f3ather$drawingVanillaColumn;
     @Unique private HudLayout.Position f3ather$position;
     @Unique private AddonEntries.Column f3ather$left;
     @Unique private AddonEntries.Column f3ather$right;
@@ -236,11 +238,11 @@ abstract class DebugScreenOverlayMixin {
         }
         graphics.pose().pushPose();
         graphics.pose().translate(offset, f3ather$position.headerHeight(), 0);
-        f3ather$editedFont = true;
+        f3ather$drawingVanillaColumn = true;
         try {
             original.call(graphics, lines, left);
         } finally {
-            f3ather$editedFont = false;
+            f3ather$drawingVanillaColumn = false;
             graphics.pose().popPose();
             if (offset != 0) graphics.disableScissor();
         }
@@ -249,14 +251,24 @@ abstract class DebugScreenOverlayMixin {
     @WrapOperation(method = "renderLines", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/Font;width(Ljava/lang/String;)I"))
     private int f3ather$width(Font font, String value, Operation<Integer> original) {
-        return f3ather$editedFont ? F3ather.HUD.text().width(font, value, 0xe0e0e0) : original.call(font, value);
+        return f3ather$drawingVanillaColumn ? F3ather.HUD.text().width(font, value, 0xe0e0e0) : original.call(font, value);
+    }
+
+    @WrapWithCondition(method = "renderLines", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/GuiGraphics;fill(IIIII)V"))
+    private boolean f3ather$visibleBackground(GuiGraphics graphics, int left, int top, int right, int bottom, int color) {
+        if (!f3ather$drawingVanillaColumn) return true;
+        var pose = graphics.pose().last().pose();
+        if ((pose.properties() & Matrix4fc.PROPERTY_TRANSLATION) == 0) return true;
+        float y = pose.m31();
+        return !(y + top >= graphics.guiHeight() || y + bottom <= 0);
     }
 
     @WrapOperation(method = "renderLines", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphics;drawString(Lnet/minecraft/client/gui/Font;Ljava/lang/String;IIIZ)I"))
     private int f3ather$text(GuiGraphics graphics, Font font, String value, int x, int y, int color, boolean shadow,
                              Operation<Integer> original) {
-        if (f3ather$editedFont && !shadow) return F3ather.HUD.text().draw(graphics, font, value, x, y, color);
+        if (f3ather$drawingVanillaColumn && !shadow) return F3ather.HUD.text().draw(graphics, font, value, x, y, color);
         return original.call(graphics, font, value, x, y, color, shadow);
     }
 }

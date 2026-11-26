@@ -87,6 +87,41 @@ final class OverlayBehaviorTest {
     }
 
     @Test
+    void changingAddonValuesReuseTheLabelAndKeepTheCurrentTextAndOwner() {
+        var addons = new AddonEntries();
+        var north = new Source("north", "North");
+        var south = new Source("south", "South");
+        var groups = new LinkedHashMap<String, List<String>>();
+
+        var first = new Column(false, List.of(), caller -> north);
+        first.add("§aEnergy: 99");
+        addons.collect(first, groups, null);
+        assertEquals(List.of("§aEnergy: 99"), groups.get("addon:right:north:Energy:1"));
+
+        groups.clear();
+        var second = new Column(false, List.of(), caller -> north);
+        second.add("Energy：100");
+        second.add("Energy:reserve = 55");
+        addons.collect(second, groups, null);
+        assertEquals(List.of("Energy：100"), groups.get("addon:right:north:Energy:1"));
+        assertEquals(List.of("Energy:reserve = 55"), groups.get("addon:right:north:Energy:reserve:1"));
+
+        groups.clear();
+        var third = new Column(false, List.of(), caller -> north);
+        third.add("Energy:reserve = 56");
+        third.add("Energy = 101");
+        addons.collect(third, groups, null);
+        assertEquals(List.of("Energy:reserve = 56"), groups.get("addon:right:north:Energy:reserve:1"));
+        assertEquals(List.of("Energy = 101"), groups.get("addon:right:north:Energy:1"));
+
+        groups.clear();
+        var fourth = new Column(false, List.of(), caller -> south);
+        fourth.add("Energy:reserve = 88");
+        addons.collect(fourth, groups, null);
+        assertEquals(List.of("Energy:reserve = 88"), groups.get("addon:right:south:Energy:reserve:1"));
+    }
+
+    @Test
     void catalogRemainsBoundedWithoutDroppingDebugText() {
         var addons = new AddonEntries();
         var rows = new Column(true, List.of(), caller -> new Source("example", "Example"));

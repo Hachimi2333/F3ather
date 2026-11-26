@@ -23,6 +23,8 @@ public final class AddonEntries {
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Map<Label, Occurrences> catalog = new HashMap<>();
+    private final Label[] leftLabels = new Label[LIMIT];
+    private final Label[] rightLabels = new Label[LIMIT];
     private long columnNumber;
     private Map<String, Source> sources;
     private final ClassValue<Source> directSources = new ClassValue<>() {
@@ -84,10 +86,18 @@ public final class AddonEntries {
         }
     }
 
-    private Entry discover(boolean left, Source source, String text) {
-        String name = findLabel(text);
+    private Entry discover(boolean left, Source source, String text, int position) {
+        String plain = stripFormatting(text);
         String owner = source.id().isEmpty() ? "unknown" : source.id();
-        var label = new Label(left, owner, name);
+        Label[] labels = left ? leftLabels : rightLabels;
+        Label label = position < labels.length ? labels[position] : null;
+        // Row values often change while names stay in the same order. Recheck the prefix and
+        // separator every frame so reordered rows or a new owner still take the normal path.
+        if (label == null || !label.owner().equals(owner) || label.name().isEmpty()
+                || !plain.startsWith(label.name()) || !hasSeparator(plain, label.name().length())) {
+            label = new Label(left, owner, findLabel(plain));
+            if (position < labels.length) labels[position] = label;
+        }
         var occurrences = catalog.get(label);
         if (occurrences == null && entries.size() < LIMIT) {
             occurrences = new Occurrences();
@@ -97,8 +107,8 @@ public final class AddonEntries {
             int index = occurrences.next(columnNumber);
             if (index < occurrences.entries.size()) return occurrences.entries.get(index);
             if (entries.size() < LIMIT) {
-                String id = (left ? "addon:left:" : "addon:right:") + owner + ":" + name + ":" + (index + 1);
-                var entry = createEntry(id, source, name, text);
+                String id = (left ? "addon:left:" : "addon:right:") + owner + ":" + label.name() + ":" + (index + 1);
+                var entry = createEntry(id, source, label.name(), text);
                 occurrences.entries.add(entry);
                 return entry;
             }
@@ -123,6 +133,7 @@ public final class AddonEntries {
     boolean collect(Column column, Map<String, List<String>> grouped, List<String> appended, boolean groupAddons) {
         columnNumber++;
         boolean detected = false;
+        int addonPosition = 0;
         for (String text : column) {
             if (text == null) continue;
             Row base = column.original.get(text);
@@ -135,24 +146,28 @@ public final class AddonEntries {
             if (appended != null) appended.add(text);
             if (text.isBlank()) continue;
             detected = true;
-            Entry entry = discover(column.left, column.added.getOrDefault(text, UNKNOWN), text);
+            Entry entry = discover(column.left, column.added.getOrDefault(text, UNKNOWN), text, addonPosition++);
             if (groupAddons) grouped.computeIfAbsent(entry.id(), ignored -> new ArrayList<>()).add(text);
         }
         return detected;
     }
 
-    private static String findLabel(String line) {
-        String plain = stripFormatting(line);
+    private static String findLabel(String plain) {
         int limit = Math.min(plain.length(), MAX_LABEL + 1);
         for (int index = 0; index < limit; index++) {
-            char c = plain.charAt(index);
-            if (c == '：' || ((c == ':' || c == '=') && index + 1 < plain.length()
-                    && Character.isWhitespace(plain.charAt(index + 1)))) {
+            if (hasSeparator(plain, index)) {
                 String label = plain.substring(0, index).strip();
                 return !label.isEmpty() && Character.isLetter(label.codePointAt(0)) ? label : "";
             }
         }
         return "";
+    }
+
+    private static boolean hasSeparator(String text, int index) {
+        if (index >= text.length()) return false;
+        char c = text.charAt(index);
+        return c == '：' || ((c == ':' || c == '=') && index + 1 < text.length()
+                && Character.isWhitespace(text.charAt(index + 1)));
     }
 
     public static String stripFormatting(String text) {
